@@ -1,0 +1,233 @@
+-Cepero's Hub 
+-Toggles: E = ESP, V = Aimbot
+
+
+return (function()
+    -- Services
+    local Players = game:GetService("Players")
+    local LocalPlayer = Players.LocalPlayer
+    local RunService = game:GetService("RunService")
+    local UserInputService = game:GetService("UserInputService")
+    local CoreGui = game:GetService("CoreGui")
+    local TweenService = game:GetService("TweenService")
+    local Camera = workspace.CurrentCamera
+
+    -- Config / Estado
+    local ESPEnabled = true
+    local TeamCheck = true
+    local ESPs = {}
+
+    local AimbotEnabled = false
+    local Holding = false
+    local AimPart = "Head"
+
+    local CircleRadius = 80
+    local CircleVisible = true
+    local FOVCircle
+    do
+        local ok, c = pcall(function() return Drawing and Drawing.new and Drawing.new("Circle") end)
+        if ok and c then
+            FOVCircle = c
+            FOVCircle.Position = Vector2.new(Camera.ViewportSize.X/2, Camera.ViewportSize.Y/2)
+            FOVCircle.Radius = CircleRadius
+            FOVCircle.Filled = false
+            FOVCircle.Color = Color3.fromRGB(0,255,0)
+            FOVCircle.Visible = AimbotEnabled and CircleVisible
+            FOVCircle.Transparency = 0.7
+            FOVCircle.NumSides = 64
+            FOVCircle.Thickness = 1
+        else
+            FOVCircle = nil
+        end
+    end
+
+    -- Retro HUD
+    local gui = Instance.new("ScreenGui")
+    gui.Name = "CeperosHubGUI"
+    gui.ResetOnSpawn = false
+    gui.Parent = CoreGui
+
+    local frame = Instance.new("Frame", gui)
+    frame.BackgroundColor3 = Color3.fromRGB(0,0,0)
+    frame.BackgroundTransparency = 0.8
+    frame.BorderSizePixel = 0
+    frame.Position = UDim2.new(0.02,0,0.02,0)
+    frame.Size = UDim2.new(0,280,0,56)
+    frame.ZIndex = 2
+
+    local function createLabel(text, y)
+        local lbl = Instance.new("TextLabel", frame)
+        lbl.Size = UDim2.new(1,0,0,18)
+        lbl.Position = UDim2.new(0,6,0,y)
+        lbl.BackgroundTransparency = 1
+        lbl.Font = Enum.Font.Code
+        lbl.TextColor3 = Color3.fromRGB(0,255,0)
+        lbl.TextScaled = false
+        lbl.TextWrapped = false
+        lbl.Text = text
+        lbl.TextSize = 14
+        lbl.TextXAlignment = Enum.TextXAlignment.Left
+        return lbl
+    end
+
+    local title = createLabel("Cepero's Hub v4", 0)
+    local textESP = createLabel("ESP: ON (E)", 18)
+    local textAIM = createLabel("Aimbot: OFF (V)", 36)
+
+    -- CRT jitter + blink
+    local blink = false
+    RunService.RenderStepped:Connect(function()
+        blink = not blink
+        title.TextColor3 = blink and Color3.fromRGB(0,255,0) or Color3.fromRGB(0,180,0)
+        frame.Position = UDim2.new(0.02, math.random(-1,1), 0.02, math.random(-1,1))
+    end)
+
+    local function updateHUD()
+        textESP.Text = ("ESP: %s (E)"):format(ESPEnabled and "ON" or "OFF")
+        textESP.TextColor3 = ESPEnabled and Color3.fromRGB(0,255,0) or Color3.fromRGB(180,0,0)
+
+        textAIM.Text = ("Aimbot: %s (V)"):format(AimbotEnabled and "ON" or "OFF")
+        textAIM.TextColor3 = AimbotEnabled and Color3.fromRGB(0,255,0) or Color3.fromRGB(180,0,0)
+
+        if FOVCircle then
+            FOVCircle.Visible = (AimbotEnabled and CircleVisible) or false
+        end
+    end
+    updateHUD()
+
+    -- ESP highlight functions
+    local function addESP(player)
+        if not player.Character then return end
+        if ESPs[player] then return end
+        local ok, hl = pcall(function()
+            local h = Instance.new("Highlight")
+            h.Name = "CeperoESP_"..player.Name
+            h.Adornee = player.Character
+            h.FillColor = Color3.fromRGB(0,255,0)
+            h.OutlineColor = Color3.fromRGB(0,180,0)
+            h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+            h.Enabled = ESPEnabled and true
+            h.Parent = CoreGui
+            return h
+        end)
+        if ok then ESPs[player] = hl end
+    end
+
+    local function removeESP(player)
+        if ESPs[player] then
+            pcall(function() ESPs[player]:Destroy() end)
+            ESPs[player] = nil
+        end
+    end
+
+    local function clearAllESP()
+        for p,_ in pairs(ESPs) do removeESP(p) end
+    end
+
+    -- isEnemy helper
+    local function isEnemy(player)
+        if not TeamCheck then return true end
+        if not player.Team or player.Team ~= LocalPlayer.Team then return true end
+        return false
+    end
+
+    -- Get closest by mouse within FOV
+    local function GetClosestPlayer(range)
+        local maxDist = range or CircleRadius
+        local target = nil
+        local mousePos = UserInputService:GetMouseLocation()
+        for _, player in pairs(Players:GetPlayers()) do
+            if player ~= LocalPlayer then
+                if TeamCheck and player.Team == LocalPlayer.Team then
+                else
+                    local char = player.Character
+                    if char and char:FindFirstChild(AimPart) and char:FindFirstChild("Humanoid") and char.Humanoid.Health > 0 then
+                        local part = char[AimPart]
+                        local proj, onScreen = Camera:WorldToScreenPoint(part.Position)
+                        if onScreen then
+                            local dist = (Vector2.new(mousePos.X, mousePos.Y) - Vector2.new(proj.X, proj.Y)).Magnitude
+                            if dist < maxDist then
+                                maxDist = dist
+                                target = player
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        return target
+    end
+
+    -- Inputs: toggles and hold
+    UserInputService.InputBegan:Connect(function(input, gpe)
+        if gpe then return end
+        if input.KeyCode == Enum.KeyCode.E then
+            ESPEnabled = not ESPEnabled
+            if not ESPEnabled then clearAllESP() end
+            updateHUD()
+        elseif input.KeyCode == Enum.KeyCode.V then
+            AimbotEnabled = not AimbotEnabled
+            updateHUD()
+        elseif input.UserInputType == Enum.UserInputType.MouseButton2 then
+            Holding = true
+        end
+    end)
+
+    UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton2 then
+            Holding = false
+        end
+    end)
+
+    -- ESP updater loop (cada 1s)
+    spawn(function()
+        while true do
+            if ESPEnabled then
+                for _, player in pairs(Players:GetPlayers()) do
+                    if player ~= LocalPlayer then
+                        if player.Character then
+                            addESP(player)
+                            local presentHL = ESPs[player]
+                            if presentHL then
+                                presentHL.Enabled = ESPEnabled and isEnemy(player)
+                            end
+                        else
+                            removeESP(player)
+                        end
+                    end
+                end
+            end
+            wait(1) -- recarga de ESP cada 1 segundo
+        end
+    end)
+
+    -- Main render loop: update FOV + Aimbot
+    RunService.RenderStepped:Connect(function()
+        if FOVCircle then
+            local m = UserInputService:GetMouseLocation()
+            FOVCircle.Position = Vector2.new(m.X, m.Y)
+            FOVCircle.Radius = CircleRadius
+            FOVCircle.Visible = (AimbotEnabled and CircleVisible) or false
+        end
+
+        if AimbotEnabled and Holding then
+            local target = GetClosestPlayer()
+            if target and target.Character and target.Character:FindFirstChild(AimPart) then
+                local part = target.Character[AimPart]
+                local targetPos = part.Position
+                pcall(function()
+                    TweenService:Create(Camera, TweenInfo.new(0.01, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {CFrame = CFrame.new(Camera.CFrame.Position, targetPos)}):Play()
+                end)
+            end
+        end
+    end)
+
+    Players.PlayerRemoving:Connect(function(player) removeESP(player) end)
+    LocalPlayer.CharacterAdded:Connect(function() 
+        wait(1)
+        clearAllESP()
+    end)
+
+    updateHUD()
+    if FOVCircle then FOVCircle.Visible = AimbotEnabled and CircleVisible end
+end)()
